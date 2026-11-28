@@ -11,9 +11,6 @@ import Privacy from './pages/Privacy';
 import Login from './components/admin/Login';
 import ProtectedRoute from './components/admin/ProtectedRoute';
 import AdminLayout from './components/layout/admin/AdminLayout';
-import Dashboard from './pages/admin/Dashboard';
-import CatalogManager from './pages/admin/CatalogManager';
-import OffersManager from './components/layout/admin/OffersManager';
 import DataMigrator from './components/layout/admin/DataMigrator';
 
 import ResourceManager from './pages/admin/ResourceManager';
@@ -96,11 +93,11 @@ const ENABLE_MIGRATOR = false;
           }
         >
           <Route index element={<Navigate to="destinations" replace />} />
-          <Route path="destinations" element={<ResourceManager collectionName="destinations" />} />
-          <Route path="offers" element={<ResourceManager collectionName="offers" />} />
-          <Route path="aquawoman" element={<ResourceManager collectionName="aquawoman_retreats" />} />
-          <Route path="services" element={<ResourceManager collectionName="services" />} />
-          <Route path="banners" element={<ResourceManager collectionName="banners" />} />
+          <Route path="destinations" element={<ResourceManager key="destinations" collectionName="destinations" />} />
+          <Route path="offers" element={<ResourceManager key="offers" collectionName="offers" />} />
+          <Route path="aquawoman" element={<ResourceManager key="aquawoman_retreats" collectionName="aquawoman_retreats" />} />
+          <Route path="services" element={<ResourceManager key="services" collectionName="services" />} />
+          <Route path="banners" element={<ResourceManager key="banners" collectionName="banners" />} />
           <Route path="promo-button" element={<PromoButtonSettings />} />
           <Route path="agency" element={<AgencySettings />} />
           <Route

@@ -1,10 +1,18 @@
-import { useState } from 'react';
-import { Timestamp, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { useRef, useState } from 'react';
+import {
+  Timestamp,
+  collection,
+  deleteField,
+  doc,
+  getDoc,
+  serverTimestamp,
+  writeBatch,
+} from 'firebase/firestore';
 import { AlertCircle, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { BUSINESS_LINES, validateDocument } from '../../schemas/collections';
-import { logAuditAction } from '../../utils/auditLogger';
+import { parsePrice } from '../../utils/price';
 import MediaManager from './MediaManager';
 
 const BUSINESS_LINE_LABELS = {
@@ -43,6 +51,17 @@ function toDateInputValue(value) {
   const month = String(dateObj.getMonth() + 1).padStart(2, '0');
   const day = String(dateObj.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+// Parseo tolerante al formato colombiano ("8.690", "1.999.000", "2.346,50").
+// Devuelve { ok, value }: un texto no vacío que no se puede interpretar es un ERROR,
+// no un "A consultar" silencioso (antes "1.999.000" terminaba guardado como null).
+function parsePriceInput(raw) {
+  const text = String(raw ?? '').trim();
+  if (text === '') return { ok: true, value: null };
+  const parsed = parsePrice(text);
+  if (parsed.price === null) return { ok: false, value: null };
+  return { ok: true, value: parsed.price };
 }
 
 function buildInitialForm(collectionName, initialData) {
@@ -94,7 +113,20 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
   const isEdit = Boolean(initialData?.id);
   const [form, setForm] = useState(() => buildInitialForm(collectionName, initialData));
   const [saving, setSaving] = useState(false);
+  const [uploadingMedia, setUploadingMedia] = useState(false);
   const [errors, setErrors] = useState([]);
+  const initialSnapshotRef = useRef(JSON.stringify(form));
+
+  const requestClose = () => {
+    if (saving) return;
+    if (uploadingMedia) {
+      setErrors(['Hay una subida en curso. Espera a que termine antes de cerrar.']);
+      return;
+    }
+    const isDirty = JSON.stringify(form) !== initialSnapshotRef.current;
+    if (isDirty && !window.confirm('Tienes cambios sin guardar. ¿Cerrar y descartarlos?')) return;
+    onClose?.();
+  };
 
   const updateField = (field, value) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -134,13 +166,19 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
       ? initialData.id
       : slugifyId(form.id || form.title) || `item-${Date.now()}`;
 
-    const parsedPrice =
-      form.price.trim() === '' ? null : Number(form.price.replace(/[^\d.]/g, ''));
-    const parsedOriginalPrice =
-      form.originalPrice.trim() === ''
-        ? null
-        : Number(form.originalPrice.replace(/[^\d.]/g, ''));
-    const parsedSortOrder = Number(form.sortOrder) || 1;
+    const priceResult = parsePriceInput(form.price);
+    const originalPriceResult = parsePriceInput(form.originalPrice);
+    const inputErrors = [];
+    if (!priceResult.ok) inputErrors.push('Precio no válido. Usa solo números (ej. 8690 o 8.690).');
+    if (!originalPriceResult.ok) inputErrors.push('Precio original no válido. Usa solo números.');
+    if (inputErrors.length > 0) {
+      setErrors(inputErrors);
+      return;
+    }
+    const parsedPrice = priceResult.value;
+    const parsedOriginalPrice = originalPriceResult.value;
+    const sortRaw = String(form.sortOrder).trim();
+    const parsedSortOrder = sortRaw !== '' && Number.isFinite(Number(sortRaw)) ? Number(sortRaw) : 1;
 
     const basePayload = {
       id: resolvedId,
@@ -152,7 +190,7 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
     };
 
     if (collectionName !== 'banners') {
-      basePayload.price = Number.isFinite(parsedPrice) ? parsedPrice : null;
+      basePayload.price = parsedPrice;
       basePayload.currency = form.currency;
       basePayload.priceLabel =
         basePayload.price === null ? form.priceLabel.trim() || 'A consultar' : form.priceLabel.trim();
@@ -174,7 +212,7 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
       basePayload.destination = form.destination.trim();
       basePayload.duration = form.duration.trim();
       basePayload.campaignTag = form.campaignTag.trim();
-      if (parsedOriginalPrice !== null && Number.isFinite(parsedOriginalPrice)) {
+      if (parsedOriginalPrice !== null) {
         basePayload.originalPrice = parsedOriginalPrice;
       }
       if (form.validFrom) {
@@ -182,6 +220,10 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
       }
       if (form.validUntil) {
         basePayload.validUntil = Timestamp.fromDate(new Date(`${form.validUntil}T23:59:59-05:00`));
+      }
+      if (form.validFrom && form.validUntil && form.validUntil < form.validFrom) {
+        setErrors(['La fecha "Válido hasta" no puede ser anterior a "Válido desde".']);
+        return;
       }
     }
 
@@ -218,31 +260,57 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
       return;
     }
 
+    if (!currentUser?.email) {
+      setErrors(['La sesión no tiene correo asociado; no se puede auditar el cambio. Vuelve a iniciar sesión.']);
+      return;
+    }
+
     setSaving(true);
     try {
       const docRef = doc(db, collectionName, resolvedId);
+
+      // Antes, un título que generaba un ID existente SOBRESCRIBÍA (merge) el documento ajeno en silencio.
+      if (!isEdit) {
+        const existing = await getDoc(docRef);
+        if (existing.exists()) {
+          setErrors([
+            `Ya existe un registro con el ID "${resolvedId}" en ${collectionName}. Cambia el título o escribe un ID distinto.`,
+          ]);
+          return;
+        }
+      }
+
       const firestorePayload = {
         ...basePayload,
         updatedAt: serverTimestamp(),
         ...(isEdit ? {} : { createdAt: serverTimestamp() }),
       };
 
-      await setDoc(docRef, firestorePayload, { merge: true });
-
-      if (currentUser?.email) {
-        await logAuditAction({
-          actionType: isEdit ? 'UPDATE' : 'CREATE',
-          collectionName,
-          documentId: resolvedId,
-          adminEmail: currentUser.email,
-          changes: {
-            document: {
-              from: isEdit ? { title: initialData.title, status: initialData.status } : null,
-              to: { title: basePayload.title, status: basePayload.status, isActive: basePayload.isActive },
-            },
-          },
-        });
+      // merge:true no borra campos omitidos: si el admin vació un campo opcional, hay que eliminarlo explícitamente
+      // (antes una oferta con "Válido hasta" borrado seguía caducando con la fecha vieja).
+      if (isEdit && collectionName === 'offers') {
+        if (parsedOriginalPrice === null) firestorePayload.originalPrice = deleteField();
+        if (!form.validFrom) firestorePayload.validFrom = deleteField();
+        if (!form.validUntil) firestorePayload.validUntil = deleteField();
       }
+
+      // Documento + audit_log en un solo batch (atómico).
+      const batch = writeBatch(db);
+      batch.set(docRef, firestorePayload, { merge: true });
+      batch.set(doc(collection(db, 'audit_logs')), {
+        actionType: isEdit ? 'UPDATE' : 'CREATE',
+        collection: collectionName,
+        documentId: resolvedId,
+        adminEmail: currentUser.email,
+        timestamp: serverTimestamp(),
+        changes: {
+          document: {
+            from: isEdit ? { title: initialData.title, status: initialData.status } : null,
+            to: { title: basePayload.title, status: basePayload.status, isActive: basePayload.isActive },
+          },
+        },
+      });
+      await batch.commit();
 
       onSaved?.();
       onClose?.();
@@ -258,7 +326,7 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-sm"
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
         className="w-full max-w-4xl max-h-[92vh] bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl flex flex-col overflow-hidden text-slate-100"
@@ -274,7 +342,7 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             aria-label="Cerrar editor"
             className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer"
           >
@@ -631,6 +699,7 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
             <MediaManager
               media={form.media}
               onChange={(nextMedia) => updateField('media', nextMedia)}
+              onUploadingChange={setUploadingMedia}
               folder="media"
             />
             {collectionName === 'banners' && (
@@ -778,14 +847,14 @@ export default function ResourceEditor({ collectionName, initialData = null, onC
           <div className="pt-4 border-t border-slate-800 flex items-center justify-end gap-3">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || uploadingMedia}
               className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1DA851] disabled:opacity-50 text-[#04210f] text-sm font-bold transition cursor-pointer"
             >
               {saving ? (

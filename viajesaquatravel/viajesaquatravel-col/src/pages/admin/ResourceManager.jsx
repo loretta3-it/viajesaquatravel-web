@@ -1,12 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  collection,
-  deleteDoc,
-  doc,
-  onSnapshot,
-  serverTimestamp,
-  updateDoc,
-} from 'firebase/firestore';
+import { collection, onSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
   Edit3,
@@ -20,7 +13,7 @@ import {
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import ResourceEditor from '../../components/admin/ResourceEditor';
-import { logAuditAction } from '../../utils/auditLogger';
+import { commitWithAudit } from '../../utils/auditLogger';
 import { formatPrice } from '../../utils/price';
 
 const COLLECTION_META = {
@@ -56,10 +49,8 @@ export default function ResourceManager({ collectionName = 'destinations' }) {
   const [actionError, setActionError] = useState('');
   const [busyId, setBusyId] = useState('');
 
+  // El estado se reinicia por remount: App.jsx asigna `key={collectionName}` a cada ruta.
   useEffect(() => {
-    setLoading(true);
-    setActionError('');
-
     const unsubscribe = onSnapshot(
       collection(db, collectionName),
       (snapshot) => {
@@ -114,24 +105,23 @@ export default function ResourceManager({ collectionName = 'destinations' }) {
       }
     }
 
+    if (!currentUser?.email) {
+      setActionError('La sesión no tiene correo asociado; no se puede auditar el cambio.');
+      return;
+    }
+
     setBusyId(item.id);
     try {
-      await updateDoc(doc(db, collectionName, item.id), {
-        status: nextStatus,
-        updatedAt: serverTimestamp(),
+      // Cambio + audit_log en un solo batch: o se guardan ambos o ninguno.
+      await commitWithAudit({
+        actionType: 'TOGGLE_STATUS',
+        collectionName,
+        documentId: item.id,
+        adminEmail: currentUser.email,
+        nextData: { status: nextStatus },
+        changes: { status: { from: item.status, to: nextStatus } },
+        operation: 'update',
       });
-
-      if (currentUser?.email) {
-        await logAuditAction({
-          actionType: 'TOGGLE_STATUS',
-          collectionName,
-          documentId: item.id,
-          adminEmail: currentUser.email,
-          changes: {
-            status: { from: item.status, to: nextStatus },
-          },
-        });
-      }
     } catch (err) {
       setActionError(err?.message || 'Error al cambiar el estado de publicación.');
     } finally {
@@ -145,22 +135,22 @@ export default function ResourceManager({ collectionName = 'destinations' }) {
     );
     if (!confirmed) return;
 
+    if (!currentUser?.email) {
+      setActionError('La sesión no tiene correo asociado; no se puede auditar la eliminación.');
+      return;
+    }
+
     setActionError('');
     setBusyId(item.id);
     try {
-      await deleteDoc(doc(db, collectionName, item.id));
-
-      if (currentUser?.email) {
-        await logAuditAction({
-          actionType: 'DELETE',
-          collectionName,
-          documentId: item.id,
-          adminEmail: currentUser.email,
-          changes: {
-            deletedTitle: { from: item.title || item.id, to: null },
-          },
-        });
-      }
+      await commitWithAudit({
+        actionType: 'DELETE',
+        collectionName,
+        documentId: item.id,
+        adminEmail: currentUser.email,
+        changes: { deletedTitle: { from: item.title || item.id, to: null } },
+        operation: 'delete',
+      });
     } catch (err) {
       setActionError(err?.message || 'Error al eliminar el registro.');
     } finally {

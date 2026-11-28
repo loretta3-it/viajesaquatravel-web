@@ -9,22 +9,31 @@ service firebase.storage {
       return folder in ['media', 'destinations'];
     }
 
-    function isAllowedContentType() {
+    function isImageUpload() {
       return request.resource != null
         && request.resource.contentType != null
-        && request.resource.contentType != 'image/svg+xml'
-        && (
-          request.resource.contentType.matches('image/(jpeg|png|webp|avif)')
-          || request.resource.contentType.matches('video/(mp4|webm)')
-        );
+        && request.resource.contentType.matches('image/(jpeg|png|webp|avif)')
+        && request.resource.size < 10 * 1024 * 1024;
+    }
+
+    function isVideoUpload() {
+      return request.resource != null
+        && request.resource.contentType != null
+        && request.resource.contentType.matches('video/(mp4|webm)')
+        && request.resource.size < 50 * 1024 * 1024;
     }
 
     match /{folder}/{allPaths=**} {
-      allow read: if true;
+      // Lectura pública SOLO de objetos individuales dentro de carpetas del sitio.
+      // `list` queda solo para admin: así nadie puede enumerar el bucket (ni scrapear todos los archivos).
+      allow get: if isAllowedFolder(folder);
+      allow list: if isAdmin() && isAllowedFolder(folder);
+
+      // SVG queda bloqueado por no estar en las listas de contentType permitidas.
       allow create, update: if isAdmin()
         && isAllowedFolder(folder)
-        && isAllowedContentType()
-        && request.resource.size < 50 * 1024 * 1024;
+        && (isImageUpload() || isVideoUpload());
+
       allow delete: if isAdmin()
         && isAllowedFolder(folder);
     }

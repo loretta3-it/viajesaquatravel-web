@@ -15,12 +15,17 @@ export default function ProtectedRoute({ children }) {
     );
   }
 
-  if (!currentUser) {
-    return <Navigate to="/admin/login" state={{ from: location }} replace />;
-  }
-
-  if (!isAdmin) {
-    return <Navigate to="/" replace />;
+  // Sin sesión, o con sesión sin rol admin, se envía al login (nunca a "/"):
+  // allí se explica el motivo y se puede reintentar la verificación o cambiar de cuenta.
+  // Login solo redirige al panel cuando isAdmin === true, por lo que no hay bucle.
+  if (!currentUser || !isAdmin) {
+    return (
+      <Navigate
+        to="/admin/login"
+        replace
+        state={{ from: location, reason: currentUser ? 'forbidden' : 'unauthenticated' }}
+      />
+    );
   }
 
   return children;

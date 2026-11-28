@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
 import {
   AlertCircle,
@@ -20,6 +20,10 @@ const ALLOWED_MIME_TYPES = [...ALLOWED_IMAGE_TYPES, ...ALLOWED_VIDEO_TYPES];
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10 MB
 const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
 
+// Los nombres llevan timestamp + sufijo aleatorio => son únicos e inmutables,
+// por lo que es seguro cachearlos un año en el navegador/CDN (menos egress = menos costo).
+const CACHE_CONTROL = 'public,max-age=31536000,immutable';
+
 function sanitizeFilename(name = 'archivo') {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_');
 }
@@ -33,7 +37,7 @@ function inferTypeFromUrl(url) {
   return 'image';
 }
 
-export default function MediaManager({ media = [], onChange, folder = 'media' }) {
+export default function MediaManager({ media = [], onChange, onUploadingChange, folder = 'media' }) {
   const fileInputRef = useRef(null);
   const [externalUrl, setExternalUrl] = useState('');
   const [externalType, setExternalType] = useState('auto');
@@ -43,7 +47,19 @@ export default function MediaManager({ media = [], onChange, folder = 'media' })
 
   const items = Array.isArray(media) ? media : [];
 
+  // Referencia siempre actualizada: evita que una subida larga (con closure viejo de `items`)
+  // pise reordenamientos/eliminaciones hechos por el admin mientras subía.
+  const itemsRef = useRef(items);
+  useEffect(() => {
+    itemsRef.current = items;
+  });
+
+  useEffect(() => {
+    onUploadingChange?.(uploading);
+  }, [uploading, onUploadingChange]);
+
   const emitChange = (nextItems) => {
+    itemsRef.current = nextItems;
     if (typeof onChange === 'function') {
       onChange(nextItems);
     }
@@ -58,69 +74,78 @@ export default function MediaManager({ media = [], onChange, folder = 'media' })
     setUploading(true);
     setUploadProgress(0);
 
-    const uploadedItems = [];
+    const failures = [];
 
     try {
       for (const file of files) {
-        if (
-          file.type === 'image/svg+xml' ||
-          file.name.toLowerCase().endsWith('.svg') ||
-          !ALLOWED_MIME_TYPES.includes(file.type)
-        ) {
-          throw new Error(
-            `Formato no permitido (${file.name}). Solo se aceptan imágenes JPG, PNG, WEBP, AVIF o videos MP4/WEBM (SVG bloqueado por seguridad).`
-          );
-        }
+        try {
+          if (
+            file.type === 'image/svg+xml' ||
+            file.name.toLowerCase().endsWith('.svg') ||
+            !ALLOWED_MIME_TYPES.includes(file.type)
+          ) {
+            throw new Error(
+              `Formato no permitido (${file.name}). Solo se aceptan imágenes JPG, PNG, WEBP, AVIF o videos MP4/WEBM (SVG bloqueado por seguridad).`
+            );
+          }
 
-        const isVideo = ALLOWED_VIDEO_TYPES.includes(file.type);
-        const maxBytes = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
-        if (file.size > maxBytes) {
-          throw new Error(
-            `El archivo ${file.name} supera el límite permitido (${isVideo ? '50 MB' : '10 MB'}).`
-          );
-        }
+          const isVideo = ALLOWED_VIDEO_TYPES.includes(file.type);
+          const maxBytes = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+          if (file.size > maxBytes) {
+            throw new Error(
+              `El archivo ${file.name} supera el límite permitido (${isVideo ? '50 MB' : '10 MB'}).`
+            );
+          }
 
-        const safeFolder = String(folder || 'media').replace(/^\/+|\/+$/g, '');
-        const storagePath = `${safeFolder}/${Date.now()}-${sanitizeFilename(file.name)}`;
-        const storageRef = ref(storage, storagePath);
+          const safeFolder = String(folder || 'media').replace(/^\/+|\/+$/g, '');
+          const uniqueSuffix = Math.random().toString(36).slice(2, 8);
+          const storagePath = `${safeFolder}/${Date.now()}-${uniqueSuffix}-${sanitizeFilename(file.name)}`;
+          const storageRef = ref(storage, storagePath);
 
-        const downloadUrl = await new Promise((resolve, reject) => {
-          const task = uploadBytesResumable(storageRef, file, {
-            contentType: file.type,
+          const downloadUrl = await new Promise((resolve, reject) => {
+            const task = uploadBytesResumable(storageRef, file, {
+              contentType: file.type,
+              cacheControl: CACHE_CONTROL,
+            });
+
+            task.on(
+              'state_changed',
+              (snapshot) => {
+                if (snapshot.totalBytes > 0) {
+                  const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
+                  setUploadProgress(pct);
+                }
+              },
+              (uploadErr) => reject(uploadErr),
+              async () => {
+                try {
+                  const url = await getDownloadURL(task.snapshot.ref);
+                  resolve(url);
+                } catch (urlErr) {
+                  reject(urlErr);
+                }
+              }
+            );
           });
 
-          task.on(
-            'state_changed',
-            (snapshot) => {
-              if (snapshot.totalBytes > 0) {
-                const pct = Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100);
-                setUploadProgress(pct);
-              }
+          // Se agrega de inmediato: si un archivo posterior falla, los ya subidos NO se pierden
+          // (antes quedaban huérfanos en Storage sin aparecer en la galería).
+          emitChange([
+            ...itemsRef.current,
+            {
+              type: isVideo ? 'video' : 'image',
+              url: downloadUrl,
+              alt: file.name.replace(/\.[^.]+$/, ''),
             },
-            (uploadErr) => reject(uploadErr),
-            async () => {
-              try {
-                const url = await getDownloadURL(task.snapshot.ref);
-                resolve(url);
-              } catch (urlErr) {
-                reject(urlErr);
-              }
-            }
-          );
-        });
-
-        uploadedItems.push({
-          type: isVideo ? 'video' : 'image',
-          url: downloadUrl,
-          alt: file.name.replace(/\.[^.]+$/, ''),
-        });
+          ]);
+        } catch (fileErr) {
+          failures.push(fileErr?.message || `No se pudo subir ${file.name}.`);
+        }
       }
 
-      if (uploadedItems.length > 0) {
-        emitChange([...items, ...uploadedItems]);
+      if (failures.length > 0) {
+        setError(failures.join(' | '));
       }
-    } catch (err) {
-      setError(err?.message || 'Error al subir archivo a Firebase Storage.');
     } finally {
       setUploading(false);
       setUploadProgress(0);
@@ -132,8 +157,9 @@ export default function MediaManager({ media = [], onChange, folder = 'media' })
     const trimmed = externalUrl.trim();
     if (!trimmed) return;
 
-    if (!/^https?:\/\//i.test(trimmed)) {
-      setError('La URL externa debe comenzar con https:// o http://.');
+    // El sitio se sirve por HTTPS: una URL http:// se bloquea como contenido mixto y se vería rota.
+    if (!/^https:\/\//i.test(trimmed)) {
+      setError('La URL externa debe comenzar con https://.');
       return;
     }
 
@@ -144,7 +170,7 @@ export default function MediaManager({ media = [], onChange, folder = 'media' })
 
     const resolvedType = externalType === 'auto' ? inferTypeFromUrl(trimmed) : externalType;
     emitChange([
-      ...items,
+      ...itemsRef.current,
       {
         type: resolvedType,
         url: trimmed,
@@ -158,19 +184,19 @@ export default function MediaManager({ media = [], onChange, folder = 'media' })
   const handleMove = (index, direction) => {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= items.length) return;
-    const next = [...items];
+    const next = [...itemsRef.current];
     const [moved] = next.splice(index, 1);
     next.splice(targetIndex, 0, moved);
     emitChange(next);
   };
 
   const handleAltChange = (index, nextAlt) => {
-    const next = items.map((item, idx) => (idx === index ? { ...item, alt: nextAlt } : item));
+    const next = itemsRef.current.map((item, idx) => (idx === index ? { ...item, alt: nextAlt } : item));
     emitChange(next);
   };
 
   const handleRemove = (index) => {
-    emitChange(items.filter((_, idx) => idx !== index));
+    emitChange(itemsRef.current.filter((_, idx) => idx !== index));
   };
 
   return (
@@ -299,6 +325,7 @@ export default function MediaManager({ media = [], onChange, folder = 'media' })
                 {item.type === 'video' ? (
                   <video
                     src={item.url}
+                    preload="metadata"
                     muted
                     className="w-full h-full object-cover"
                   />

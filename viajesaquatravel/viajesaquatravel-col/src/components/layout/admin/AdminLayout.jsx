@@ -3,7 +3,6 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Briefcase,
   Building2,
-  Database,
   ExternalLink,
   Heart,
   Image as ImageIcon,

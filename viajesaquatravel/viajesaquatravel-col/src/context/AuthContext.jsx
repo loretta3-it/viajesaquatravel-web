@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -13,69 +13,82 @@ export function AuthProvider({ children }) {
   const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
 
-  const evaluateClaims = useCallback(async (user, forceRefresh = false) => {
+  // Contador de evaluaciones: SOLO la más reciente puede escribir estado.
+  // Evita la condición de carrera en la que onAuthStateChanged (token en caché)
+  // terminaba DESPUÉS del login (token refrescado) y pisaba isAdmin con `false`.
+  const evaluationRef = useRef(0);
+
+  const evaluateClaims = useCallback(async (user, { forceRefresh = false } = {}) => {
+    const evaluationId = ++evaluationRef.current;
+    const commit = (adminValue) => {
+      if (evaluationId !== evaluationRef.current) return; // resultado obsoleto: se descarta
+      setIsAdmin(adminValue);
+      setLoading(false);
+    };
+
     if (!user) {
-      setIsAdmin(false);
+      commit(false);
       return false;
     }
+
     try {
-      const tokenResult = await user.getIdTokenResult(forceRefresh);
-      const hasAdminClaim = tokenResult.claims?.admin === true;
-      setIsAdmin(hasAdminClaim);
+      let tokenResult = await user.getIdTokenResult(forceRefresh);
+      let hasAdminClaim = tokenResult.claims?.admin === true;
+
+      // Un token en caché puede ser anterior a la asignación del claim (hasta 1 h de vida).
+      // Antes de negar acceso, se confirma una vez contra el servidor.
+      if (!hasAdminClaim && !forceRefresh) {
+        tokenResult = await user.getIdTokenResult(true);
+        hasAdminClaim = tokenResult.claims?.admin === true;
+      }
+
+      commit(hasAdminClaim);
       return hasAdminClaim;
-    } catch {
-      setIsAdmin(false);
+    } catch (error) {
+      console.error('[Auth] No se pudieron evaluar los claims:', error);
+      commit(false);
       return false;
     }
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
-      setLoading(true);
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
-      await evaluateClaims(user, false);
-      setLoading(false);
+      if (user) setLoading(true);
+      evaluateClaims(user);
     });
 
     return () => unsubscribe();
   }, [evaluateClaims]);
 
-  const login = async (email, password) => {
-    setLoading(true);
-    try {
+  // No toca `loading` global: la UI del login usa su propio estado `submitting`,
+  // así ProtectedRoute no parpadea ni desmonta rutas durante el inicio de sesión.
+  const login = useCallback(
+    async (email, password) => {
       const credential = await signInWithEmailAndPassword(auth, email, password);
       setCurrentUser(credential.user);
-      const hasAdminClaim = await evaluateClaims(credential.user, true);
+      const hasAdminClaim = await evaluateClaims(credential.user, { forceRefresh: true });
       return { user: credential.user, isAdmin: hasAdminClaim };
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [evaluateClaims]
+  );
 
-  const logout = async () => {
-    setLoading(true);
-    try {
-      await signOut(auth);
-      setCurrentUser(null);
-      setIsAdmin(false);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const logout = useCallback(async () => {
+    await signOut(auth);
+    setCurrentUser(null);
+    await evaluateClaims(null);
+  }, [evaluateClaims]);
 
-  const refreshClaims = async () => {
+  const refreshClaims = useCallback(async () => {
     if (!auth.currentUser) return false;
-    return evaluateClaims(auth.currentUser, true);
-  };
+    setLoading(true);
+    return evaluateClaims(auth.currentUser, { forceRefresh: true });
+  }, [evaluateClaims]);
 
-  const value = {
-    currentUser,
-    isAdmin,
-    loading,
-    login,
-    logout,
-    refreshClaims,
-  };
+  const value = useMemo(
+    () => ({ currentUser, isAdmin, loading, login, logout, refreshClaims }),
+    [currentUser, isAdmin, loading, login, logout, refreshClaims]
+  );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

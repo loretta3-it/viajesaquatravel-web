@@ -113,9 +113,14 @@ export async function commitWithAudit({
   adminEmail,
   previousData = null,
   nextData = null,
+  changes = null, // diff precalculado (útil para delete/toggle, donde computeDiff sería ruidoso)
   operation = 'set', // 'set' | 'update' | 'delete'
 }) {
   const safeAction = normalizeActionType(actionType);
+  if (!adminEmail) {
+    // Las reglas exigen adminEmail == token.email; sin él no hay trazabilidad.
+    throw new Error('No se puede auditar la acción: la sesión no tiene correo asociado.');
+  }
 
   const batch = writeBatch(db);
   const targetRef = doc(db, collectionName, documentId);
@@ -143,9 +148,9 @@ export async function commitWithAudit({
     actionType: safeAction,
     collection: collectionName,
     documentId: String(documentId),
-    adminEmail: String(adminEmail || ''),
+    adminEmail: String(adminEmail),
     timestamp: serverTimestamp(),
-    changes: computeDiff(previousData, nextData),
+    changes: changes || computeDiff(previousData, nextData),
   });
 
   await batch.commit();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, ImageOff, Play } from 'lucide-react';
 
 function isDirectVideo(item) {
@@ -23,25 +23,25 @@ export default function MediaGallery({
   const activeIndex = currentIndex >= total ? 0 : currentIndex;
   const activeItem = safeMedia[activeIndex];
 
-  const handlePrev = useCallback(() => {
+  const handlePrev = () => {
     if (total <= 1) return;
     setCurrentIndex((prev) => (prev - 1 + total) % total);
-  }, [total]);
+  };
 
-  const handleNext = useCallback(() => {
+  const handleNext = () => {
     if (total <= 1) return;
     setCurrentIndex((prev) => (prev + 1) % total);
-  }, [total]);
+  };
 
   useEffect(() => {
     if (total <= 1) return undefined;
     const onKeyDown = (event) => {
-      if (event.key === 'ArrowLeft') handlePrev();
-      if (event.key === 'ArrowRight') handleNext();
+      if (event.key === 'ArrowLeft') setCurrentIndex((prev) => (prev - 1 + total) % total);
+      if (event.key === 'ArrowRight') setCurrentIndex((prev) => (prev + 1) % total);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [total, handlePrev, handleNext]);
+  }, [total]);
 
   const markFailed = (url) => {
     setFailedUrls((prev) => (prev[url] ? prev : { ...prev, [url]: true }));

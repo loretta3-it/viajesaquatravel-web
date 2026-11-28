@@ -3,7 +3,7 @@ import { collection, onSnapshot, doc, updateDoc, query } from 'firebase/firestor
 import { db } from '../../config/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { logAdminAction } from '../../utils/auditLogger';
-import { AlertCircle, Map, Search, Edit2 } from 'lucide-react';
+import { AlertCircle, Search, Edit2 } from 'lucide-react';
 import EditDestinationModal from '../../pages/admin/EditDestinationModal.jsx';
 
 export default function CatalogManager() {

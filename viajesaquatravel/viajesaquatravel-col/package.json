@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "storage:audit": "node scripts/audit-storage.mjs",
+    "storage:cleanup": "node scripts/cleanup-orphan-media.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",

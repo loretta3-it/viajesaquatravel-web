@@ -1,21 +1,75 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Loader2, Lock, Mail } from 'lucide-react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { AlertCircle, ArrowLeft, Loader2, Lock, LogOut, Mail, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
+const DEFAULT_ADMIN_PATH = '/admin/destinations';
+
+function resolveAdminTarget(location) {
+  const from = location.state?.from?.pathname;
+  return typeof from === 'string' && from.startsWith('/admin') && from !== '/admin/login'
+    ? from
+    : DEFAULT_ADMIN_PATH;
+}
+
+function mapAuthError(error) {
+  switch (error?.code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+    case 'auth/invalid-email':
+      return 'Credenciales inválidas. Verifica tu correo y contraseña.';
+    case 'auth/too-many-requests':
+      return 'Demasiados intentos fallidos. Espera unos minutos e inténtalo de nuevo.';
+    case 'auth/user-disabled':
+      return 'Esta cuenta está deshabilitada.';
+    case 'auth/network-request-failed':
+      return 'Sin conexión con Firebase. Revisa tu internet e inténtalo de nuevo.';
+    default:
+      // Errores de configuración (API key restringida, dominio no autorizado, etc.)
+      // no deben disfrazarse de "credenciales inválidas".
+      return `No se pudo iniciar sesión (${error?.code || 'error desconocido'}). Revisa la configuración de Firebase Auth del dominio.`;
+  }
+}
+
 export default function Login() {
-  const { currentUser, isAdmin, loading, login } = useAuth();
+  const { currentUser, isAdmin, loading, login, logout, refreshClaims } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const adminTarget = resolveAdminTarget(location);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [recheckBusy, setRecheckBusy] = useState(false);
 
   // Si ya está autenticado y tiene rol admin, redirige directo al panel
   if (!loading && currentUser && isAdmin) {
-    return <Navigate to="/admin/destinations" replace />;
+    return <Navigate to={adminTarget} replace />;
   }
+
+  const showForbiddenPanel = !loading && Boolean(currentUser) && !isAdmin;
+
+  const handleRecheck = async () => {
+    setError('');
+    setRecheckBusy(true);
+    try {
+      const ok = await refreshClaims();
+      if (!ok) setError('Tu cuenta sigue sin el rol de administrador. Contacta a la fundadora para asignarlo.');
+    } finally {
+      setRecheckBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setError('');
+    try {
+      await logout();
+    } catch {
+      setError('No se pudo cerrar la sesión. Recarga la página e inténtalo de nuevo.');
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -26,12 +80,15 @@ export default function Login() {
       const result = await login(email.trim(), password);
 
       if (result.isAdmin) {
-        navigate('/admin/destinations', { replace: true });
+        navigate(adminTarget, { replace: true });
       } else {
+        // No dejar abierta una sesión sin privilegios en el navegador.
+        await logout();
         setError('Esta cuenta no tiene permisos de administrador asignados.');
       }
-    } catch {
-      setError('Credenciales inválidas. Verifica tu correo y contraseña.');
+    } catch (err) {
+      console.error('[Login] Error de autenticación:', err?.code || err);
+      setError(mapAuthError(err));
     } finally {
       setSubmitting(false);
     }
@@ -61,6 +118,34 @@ export default function Login() {
           >
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" aria-hidden="true" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {showForbiddenPanel && (
+          <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-500/30 text-amber-100 text-xs space-y-3">
+            <p>
+              La sesión <strong>{currentUser?.email}</strong> está activa pero no tiene el rol de
+              administrador. Si acabas de recibirlo, reintenta la verificación.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleRecheck}
+                disabled={recheckBusy}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white font-semibold transition cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${recheckBusy ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <span>Reintentar verificación</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold transition cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Cerrar sesión</span>
+              </button>
+            </div>
           </div>
         )}
 
