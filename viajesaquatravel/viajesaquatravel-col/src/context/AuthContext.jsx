@@ -31,6 +31,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setLoading(true);
       setCurrentUser(user);
       await evaluateClaims(user, false);
       setLoading(false);
@@ -40,15 +41,26 @@ export function AuthProvider({ children }) {
   }, [evaluateClaims]);
 
   const login = async (email, password) => {
-    const credential = await signInWithEmailAndPassword(auth, email, password);
-    await evaluateClaims(credential.user, true);
-    return credential;
+    setLoading(true);
+    try {
+      const credential = await signInWithEmailAndPassword(auth, email, password);
+      setCurrentUser(credential.user);
+      const hasAdminClaim = await evaluateClaims(credential.user, true);
+      return { user: credential.user, isAdmin: hasAdminClaim };
+    } finally {
+      setLoading(false);
+    }
   };
 
   const logout = async () => {
-    await signOut(auth);
-    setCurrentUser(null);
-    setIsAdmin(false);
+    setLoading(true);
+    try {
+      await signOut(auth);
+      setCurrentUser(null);
+      setIsAdmin(false);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const refreshClaims = async () => {
