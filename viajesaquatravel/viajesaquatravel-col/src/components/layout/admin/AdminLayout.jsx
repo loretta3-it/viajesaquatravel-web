@@ -1,140 +1,173 @@
-import React, { useState } from 'react';
-import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
-import { useAuth } from '../../../context/AuthContext.jsx';
-import { 
-  LayoutDashboard, 
-  Map, 
-  Tag, 
-  LogOut, 
-  Menu, 
+import { useState } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import {
+  Briefcase,
+  Building2,
+  Database,
+  ExternalLink,
+  Heart,
+  Image as ImageIcon,
+  LogOut,
+  Map,
+  Menu,
+  Sparkles,
+  Tag,
   X,
-  User,
-  ExternalLink
 } from 'lucide-react';
+import { useAuth } from '../../../context/AuthContext';
+
+const NAV_GROUPS = [
+  {
+    title: 'Catálogo y Contenido',
+    items: [
+      { to: '/admin/destinations', label: 'Destinos', icon: Map },
+      { to: '/admin/offers', label: 'Ofertas', icon: Tag },
+      { to: '/admin/aquawoman', label: 'Aqua Woman', icon: Heart },
+      { to: '/admin/services', label: 'Servicios', icon: Briefcase },
+      { to: '/admin/banners', label: 'Banners Hero', icon: ImageIcon },
+    ],
+  },
+  {
+    title: 'Configuración',
+    items: [
+      { to: '/admin/promo-button', label: 'Botón Promocional', icon: Sparkles },
+      { to: '/admin/agency', label: 'Agencia y Reseñas', icon: Building2 },
+      // { to: '/admin/migrator', label: 'Migrador V3', icon: Database },
+    ],
+  },
+];
 
 export default function AdminLayout() {
   const { currentUser, logout } = useAuth();
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const location = useLocation();
   const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleLogout = async () => {
-    try {
-      await logout();
-      navigate('/admin/login');
-    } catch (error) {
-      console.error("Error al cerrar sesión:", error);
-    }
+    await logout();
+    navigate('/admin/login', { replace: true });
   };
 
-  const navItems = [
-    { name: 'Dashboard', path: '/admin/dashboard', icon: <LayoutDashboard size={20} /> },
-    { name: 'Ofertas Black Friday', path: '/admin/offers', icon: <Tag size={20} /> },
-    { name: 'Catálogo', path: '/admin/catalog', icon: 
-<Map size={20} />
-    },
-  ];
+  const renderNavLinks = (onNavigate) => (
+    <div className="space-y-6">
+      {NAV_GROUPS.map((group) => (
+        <div key={group.title} className="space-y-1.5">
+          <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            {group.title}
+          </p>
+          <nav className="space-y-1">
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={onNavigate}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition ${
+                      isActive
+                        ? 'bg-blue-600/20 text-blue-300 border border-blue-500/30'
+                        : 'text-slate-300 hover:bg-slate-800/70 hover:text-white border border-transparent'
+                    }`
+                  }
+                >
+                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+          </nav>
+        </div>
+      ))}
+    </div>
+  );
 
   return (
-    <div className="min-h-screen bg-[#050b14] flex text-slate-300 font-sans">
-      
-      {/* Mobile Header & Hamburger */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-slate-950 border-b border-slate-800 flex items-center justify-between px-4 z-50">
-        <img src="/logo-circle.png" alt="Logo" className="h-8 w-8 object-contain" />
-        <button 
-          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          className="text-slate-300 p-2 hover:bg-slate-800 rounded-lg transition-colors"
-        >
-          {isMobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
-        </button>
-      </div>
-
-      {/* Sidebar (Desktop & Mobile) */}
-      <aside className={`
-        fixed lg:static top-0 left-0 h-full w-72 bg-slate-950 border-r border-slate-800 z-40 transform transition-transform duration-300 ease-in-out flex flex-col
-        ${isMobileMenuOpen ? 'translate-x-0 pt-16 lg:pt-0' : '-translate-x-full lg:translate-x-0'}
-      `}>
-        {/* Brand */}
-        <div className="hidden lg:flex items-center gap-3 p-6 border-b border-slate-800">
-          <img src="/logo-circle.png" alt="Logo" className="h-10 w-10 object-contain" />
+    <div className="min-h-screen bg-[#0B1220] text-slate-100 flex flex-col lg:flex-row">
+      {/* Barra superior móvil */}
+      <header className="lg:hidden sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <img src="/logo-circle.png" alt="Logo" className="w-8 h-8 object-contain" />
           <div>
-            <h2 className="text-white font-bold tracking-tight">AquaTravel</h2>
-            <p className="text-xs text-slate-500 font-medium">LorettaHUB CMS</p>
+            <p className="text-sm font-bold text-white leading-tight">Aqua Travel CMS</p>
+            <p className="text-[11px] text-slate-400">Panel Administrativo</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen((prev) => !prev)}
+          aria-label="Abrir menú de administración"
+          className="p-2 rounded-lg bg-slate-800 text-slate-200 hover:text-white cursor-pointer"
+        >
+          {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+        </button>
+      </header>
+
+      {/* Menú desplegable móvil */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden bg-slate-900 border-b border-slate-800 p-4 space-y-6">
+          {renderNavLinks(() => setMobileMenuOpen(false))}
+          <div className="pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
+            <Link
+              to="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-400 hover:text-blue-300"
+            >
+              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ver sitio público</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-950/50 border border-rose-500/30 text-rose-300 text-xs font-semibold cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Salir</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sidebar escritorio */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-slate-900 border-r border-slate-800 min-h-screen sticky top-0 h-screen">
+        <div className="p-5 border-b border-slate-800 flex items-center gap-3">
+          <img src="/logo-circle.png" alt="Logo" className="w-9 h-9 object-contain" />
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-white truncate">Aqua Travel CMS</p>
+            <p className="text-[11px] text-slate-400 truncate">
+              {currentUser?.email || 'Administrador'}
+            </p>
           </div>
         </div>
 
-        {/* Navigation */}
-        <nav className="flex-1 px-4 py-6 space-y-2 overflow-y-auto">
-          <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-4 px-3">
-            Gestión Comercial
-          </div>
-          {navItems.map((item) => {
-            const isActive = location.pathname.includes(item.path);
-            return (
-              <Link
-                key={item.name}
-                to={item.path}
-                onClick={() => setIsMobileMenuOpen(false)}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all font-medium ${
-                  isActive 
-                    ? 'bg-blue-600/10 text-blue-400 border border-blue-500/20 shadow-[0_0_10px_rgba(37,136,229,0.1)]' 
-                    : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200 border border-transparent'
-                }`}
-              >
-                {item.icon}
-                {item.name}
-              </Link>
-            );
-          })}
+        <div className="flex-1 overflow-y-auto p-4">{renderNavLinks(undefined)}</div>
 
-          <div className="mt-8 pt-6 border-t border-slate-800/50">
-            <a
-              href="/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-3 px-3 py-2.5 text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-400 rounded-lg transition-all font-medium border border-transparent"
-            >
-              <ExternalLink size={20} />
-              Ver mi sitio web
-            </a>
-          </div>
-        </nav>
-
-        {/* User Profile & Logout */}
-        <div className="p-4 border-t border-slate-800 bg-slate-950">
-          <div className="flex items-center gap-3 px-3 py-3 mb-2 bg-slate-900 rounded-lg border border-slate-800">
-            <div className="w-8 h-8 rounded-full bg-slate-800 flex items-center justify-center flex-shrink-0">
-              <User size={16} className="text-slate-400" />
-            </div>
-            <div className="overflow-hidden">
-              <p className="text-sm font-medium text-white truncate">Administrador</p>
-              <p className="text-xs text-slate-500 truncate">{currentUser?.email}</p>
-            </div>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-3 w-full px-3 py-2.5 text-sm font-medium text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 rounded-lg transition-colors border border-transparent hover:border-rose-500/20"
+        <div className="p-4 border-t border-slate-800 space-y-2">
+          <Link
+            to="/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-600 text-xs font-semibold transition"
           >
-            <LogOut size={18} />
-            Cerrar Sesión
+            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Ver sitio público</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 hover:bg-rose-900/50 text-xs font-semibold transition cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Cerrar sesión</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 flex flex-col h-screen overflow-hidden bg-[#050b14] pt-16 lg:pt-0">
-        <div className="flex-1 overflow-y-auto p-6 md:p-10">
-          <Outlet /> 
-        </div>
+      {/* Contenido principal */}
+      <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8">
+        <Outlet />
       </main>
-      
-      {/* Mobile Backdrop */}
-      {isMobileMenuOpen && (
-        <div 
-          className="fixed inset-0 bg-black/50 z-30 lg:hidden backdrop-blur-sm"
-          onClick={() => setIsMobileMenuOpen(false)}
-        ></div>
-      )}
     </div>
   );
 }

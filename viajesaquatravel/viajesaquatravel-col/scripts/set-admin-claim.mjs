@@ -1,73 +1,58 @@
-#!/usr/bin/env node
-/**
- * Asigna o revoca el Custom Claim { admin: true } en Firebase Auth (Decisión D5).
- *
- * REQUISITO DE SEGURIDAD:
- * La llave de cuenta de servicio JSON debe permanecer ESTRICTAMENTE FUERA del repositorio.
- *
- * Uso:
- *   GOOGLE_APPLICATION_CREDENTIALS=/ruta/segura/service-account.json node scripts/set-admin-claim.mjs --email admin@viajesaquatravel.com
- *   GOOGLE_APPLICATION_CREDENTIALS=/ruta/segura/service-account.json node scripts/set-admin-claim.mjs --email admin@viajesaquatravel.com --revoke
- */
-
-import { readFileSync } from 'node:fs';
-import { initializeApp, cert } from 'firebase-admin/app';
+import fs from 'node:fs';
+import path from 'node:path';
+import { cert, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
-function parseArgs(argv) {
-  const args = { email: '', uid: '', revoke: false };
-  for (let i = 2; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (token === '--email' && argv[i + 1]) {
-      args.email = argv[i + 1].trim();
-      i += 1;
-    } else if (token === '--uid' && argv[i + 1]) {
-      args.uid = argv[i + 1].trim();
-      i += 1;
-    } else if (token === '--revoke') {
-      args.revoke = true;
-    }
-  }
-  return args;
+function getArgValue(flag) {
+  const index = process.argv.indexOf(flag);
+  if (index === -1 || index + 1 >= process.argv.length) return '';
+  return process.argv[index + 1];
 }
 
-async function main() {
-  const credPath = process.env.GOOGLE_APPLICATION_CREDENTIALS;
-  if (!credPath) {
-    console.error(
-      'Error: define la variable de entorno GOOGLE_APPLICATION_CREDENTIALS apuntando a la llave JSON fuera del repositorio.'
-    );
-    process.exit(1);
-  }
+const targetEmail = getArgValue('--email') || process.env.ADMIN_EMAIL || '';
+const keyPath = process.env.GOOGLE_APPLICATION_CREDENTIALS || getArgValue('--key') || '';
 
-  const { email, uid, revoke } = parseArgs(process.argv);
-  if (!email && !uid) {
-    console.error('Uso: node scripts/set-admin-claim.mjs --email <correo> [--revoke]');
-    process.exit(1);
-  }
-
-  const serviceAccount = JSON.parse(readFileSync(credPath, 'utf8'));
-  initializeApp({ credential: cert(serviceAccount) });
-
-  const auth = getAuth();
-  const userRecord = email ? await auth.getUserByEmail(email) : await auth.getUser(uid);
-  const existingClaims = userRecord.customClaims || {};
-
-  const nextClaims = revoke
-    ? { ...existingClaims, admin: false }
-    : { ...existingClaims, admin: true };
-
-  await auth.setCustomUserClaims(userRecord.uid, nextClaims);
-
-  console.log(
-    `[OK] Usuario ${userRecord.email || userRecord.uid} actualizado -> admin: ${nextClaims.admin}`
-  );
-  console.log(
-    'Nota: el usuario debe cerrar sesión y volver a iniciar sesión (o refrescar su ID token) para reflejar el nuevo claim.'
-  );
-}
-
-main().catch((err) => {
-  console.error('[ERROR] No se pudo actualizar el Custom Claim:', err.message);
+if (!targetEmail) {
+  console.error('Error: Debes indicar el correo con --email admin@viajesaquatravel.com');
   process.exit(1);
+}
+
+if (!keyPath) {
+  console.error(
+    'Error: Define la variable de entorno GOOGLE_APPLICATION_CREDENTIALS apuntando a tu archivo .json fuera del repositorio.'
+  );
+  process.exit(1);
+}
+
+const resolvedKeyPath = path.resolve(keyPath);
+if (!fs.existsSync(resolvedKeyPath)) {
+  console.error(`Error: No se encontró el archivo de credenciales en: ${resolvedKeyPath}`);
+  process.exit(1);
+}
+
+const serviceAccount = JSON.parse(fs.readFileSync(resolvedKeyPath, 'utf8'));
+
+initializeApp({
+  credential: cert(serviceAccount),
 });
+
+const auth = getAuth();
+
+try {
+  const user = await auth.getUserByEmail(targetEmail);
+  const currentClaims = user.customClaims || {};
+
+  await auth.setCustomUserClaims(user.uid, {
+    ...currentClaims,
+    admin: true,
+  });
+
+  const updatedUser = await auth.getUser(user.uid);
+  console.log('Custom Claim asignado correctamente.');
+  console.log(`UID:    ${updatedUser.uid}`);
+  console.log(`Email:  ${updatedUser.email}`);
+  console.log(`Claims: ${JSON.stringify(updatedUser.customClaims)}`);
+} catch (error) {
+  console.error('Error asignando Custom Claim:', error.message);
+  process.exit(1);
+}

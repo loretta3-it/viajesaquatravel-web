@@ -16,7 +16,13 @@ import CatalogManager from './pages/admin/CatalogManager';
 import OffersManager from './components/layout/admin/OffersManager';
 import DataMigrator from './components/layout/admin/DataMigrator';
 
+import ResourceManager from './pages/admin/ResourceManager';
+import PromoButtonSettings from './pages/admin/PromoButtonSettings';
+import AgencySettings from './pages/admin/AgencySettings';
+
 export default function App() {
+  // Cambiar a true temporalmente solo en localhost cuando necesites correr una migración
+const ENABLE_MIGRATOR = false;
   return (
     <AuthProvider>
       <BrowserRouter>
@@ -80,19 +86,34 @@ export default function App() {
           />
 
           <Route path="/admin/login" element={<Login />} />
+          {/* Rutas protegidas del CMS Beta */}
+        <Route
+          path="/admin"
+          element={
+            <ProtectedRoute>
+              <AdminLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<Navigate to="destinations" replace />} />
+          <Route path="destinations" element={<ResourceManager collectionName="destinations" />} />
+          <Route path="offers" element={<ResourceManager collectionName="offers" />} />
+          <Route path="aquawoman" element={<ResourceManager collectionName="aquawoman_retreats" />} />
+          <Route path="services" element={<ResourceManager collectionName="services" />} />
+          <Route path="banners" element={<ResourceManager collectionName="banners" />} />
+          <Route path="promo-button" element={<PromoButtonSettings />} />
+          <Route path="agency" element={<AgencySettings />} />
           <Route
-            path="/admin"
+            path="migrator"
             element={
-              <ProtectedRoute>
-                <AdminLayout />
-              </ProtectedRoute>
+              import.meta.env.DEV && ENABLE_MIGRATOR ? (
+                <DataMigrator />
+              ) : (
+                <Navigate to="/admin/destinations" replace />
+              )
             }
-          >
-            <Route index element={<Dashboard />} />
-            <Route path="catalog" element={<CatalogManager />} />
-            <Route path="offers" element={<OffersManager />} />
-            <Route path="migrator" element={<DataMigrator />} />
-          </Route>
+          />
+        </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

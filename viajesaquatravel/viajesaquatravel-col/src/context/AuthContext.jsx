@@ -1,5 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth';
 import { auth } from '../config/firebase';
 
 const AuthContext = createContext(null);
@@ -16,9 +20,7 @@ export function AuthProvider({ children }) {
     }
     try {
       const tokenResult = await user.getIdTokenResult(forceRefresh);
-      const isLocalEmergencyAdmin =
-        import.meta.env.DEV && user.email === 'admin@viajesaquatravel.com';
-      const hasAdminClaim = tokenResult.claims?.admin === true || isLocalEmergencyAdmin;
+      const hasAdminClaim = tokenResult.claims?.admin === true;
       setIsAdmin(hasAdminClaim);
       return hasAdminClaim;
     } catch {
@@ -26,22 +28,6 @@ export function AuthProvider({ children }) {
       return false;
     }
   }, []);
-  
-  // const evaluateClaims = useCallback(async (user, forceRefresh = false) => {
-  //   if (!user) {
-  //     setIsAdmin(false);
-  //     return false;
-  //   }
-  //   try {
-  //     const tokenResult = await user.getIdTokenResult(forceRefresh);
-  //     const hasAdminClaim = tokenResult.claims?.admin === true;
-  //     setIsAdmin(hasAdminClaim);
-  //     return hasAdminClaim;
-  //   } catch {
-  //     setIsAdmin(false);
-  //     return false;
-  //   }
-  // }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
@@ -53,45 +39,39 @@ export function AuthProvider({ children }) {
     return () => unsubscribe();
   }, [evaluateClaims]);
 
-  const login = useCallback(
-    async (email, password) => {
-      const credential = await signInWithEmailAndPassword(auth, email, password);
-      await evaluateClaims(credential.user, true);
-      return credential;
-    },
-    [evaluateClaims]
-  );
+  const login = async (email, password) => {
+    const credential = await signInWithEmailAndPassword(auth, email, password);
+    await evaluateClaims(credential.user, true);
+    return credential;
+  };
 
-  const logout = useCallback(async () => {
+  const logout = async () => {
     await signOut(auth);
+    setCurrentUser(null);
     setIsAdmin(false);
-  }, []);
+  };
 
-  const refreshClaims = useCallback(async () => {
+  const refreshClaims = async () => {
     if (!auth.currentUser) return false;
     return evaluateClaims(auth.currentUser, true);
-  }, [evaluateClaims]);
+  };
 
-  return (
-    <AuthContext.Provider
-      value={{
-        currentUser,
-        isAdmin,
-        loading,
-        login,
-        logout,
-        refreshClaims,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
+  const value = {
+    currentUser,
+    isAdmin,
+    loading,
+    login,
+    logout,
+    refreshClaims,
+  };
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth debe utilizarse dentro de AuthProvider.');
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth debe utilizarse dentro de un AuthProvider.');
   }
-  return ctx;
+  return context;
 }

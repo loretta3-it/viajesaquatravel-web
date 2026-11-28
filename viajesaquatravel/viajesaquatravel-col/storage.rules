@@ -12,6 +12,7 @@ service firebase.storage {
     function isAllowedContentType() {
       return request.resource != null
         && request.resource.contentType != null
+        && request.resource.contentType != 'image/svg+xml'
         && (
           request.resource.contentType.matches('image/(jpeg|png|webp|avif)')
           || request.resource.contentType.matches('video/(mp4|webm)')
