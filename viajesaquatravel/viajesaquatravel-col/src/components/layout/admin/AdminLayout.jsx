@@ -12,8 +12,11 @@ import {
   Sparkles,
   Tag,
   X,
+  BookOpen,
+  
 } from 'lucide-react';
 import { useAuth } from '../../../context/AuthContext';
+
 
 const NAV_GROUPS = [
   {
@@ -24,6 +27,7 @@ const NAV_GROUPS = [
       { to: '/admin/aquawoman', label: 'Aqua Woman', icon: Heart },
       { to: '/admin/services', label: 'Servicios', icon: Briefcase },
       { to: '/admin/banners', label: 'Banners Hero', icon: ImageIcon },
+      
     ],
   },
   {
@@ -32,8 +36,10 @@ const NAV_GROUPS = [
       { to: '/admin/promo-button', label: 'Botón Promocional', icon: Sparkles },
       { to: '/admin/agency', label: 'Agencia y Reseñas', icon: Building2 },
       // { to: '/admin/migrator', label: 'Migrador V3', icon: Database },
+      { to: '/admin/help', label: 'Guía de Uso', icon: BookOpen },
     ],
   },
+  
 ];
 
 export default function AdminLayout() {

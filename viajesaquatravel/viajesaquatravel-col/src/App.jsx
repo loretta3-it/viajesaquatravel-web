@@ -16,6 +16,7 @@ import DataMigrator from './components/layout/admin/DataMigrator';
 import ResourceManager from './pages/admin/ResourceManager';
 import PromoButtonSettings from './pages/admin/PromoButtonSettings';
 import AgencySettings from './pages/admin/AgencySettings';
+import HelpCenter from './pages/admin/HelpCenter';
 
 export default function App() {
   // Cambiar a true temporalmente solo en localhost cuando necesites correr una migración
@@ -100,6 +101,7 @@ const ENABLE_MIGRATOR = false;
           <Route path="banners" element={<ResourceManager key="banners" collectionName="banners" />} />
           <Route path="promo-button" element={<PromoButtonSettings />} />
           <Route path="agency" element={<AgencySettings />} />
+          <Route path="help" element={<HelpCenter />} />
           <Route
             path="migrator"
             element={
