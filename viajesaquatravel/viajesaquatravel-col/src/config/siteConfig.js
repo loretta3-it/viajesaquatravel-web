@@ -1,4 +1,4 @@
-import { WHATSAPP_PREFIX } from '../utils/whatsapp';
+import { WHATSAPP_PREFIX } from '../utils/whatsapp.js';
 
 export const siteConfig = {
   schemaVersion: 3,
