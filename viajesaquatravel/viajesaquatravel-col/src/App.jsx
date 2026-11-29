@@ -17,6 +17,7 @@ import ResourceManager from './pages/admin/ResourceManager';
 import PromoButtonSettings from './pages/admin/PromoButtonSettings';
 import AgencySettings from './pages/admin/AgencySettings';
 import HelpCenter from './pages/admin/HelpCenter';
+import Dashboard from './pages/admin/Dashboard';
 
 export default function App() {
   // Cambiar a true temporalmente solo en localhost cuando necesites correr una migración
@@ -93,7 +94,8 @@ const ENABLE_MIGRATOR = false;
             </ProtectedRoute>
           }
         >
-          <Route index element={<Navigate to="destinations" replace />} />
+          <Route index element={<Navigate to="dashboard" replace />} />
+          <Route path="dashboard" element={<Dashboard />} />
           <Route path="destinations" element={<ResourceManager key="destinations" collectionName="destinations" />} />
           <Route path="offers" element={<ResourceManager key="offers" collectionName="offers" />} />
           <Route path="aquawoman" element={<ResourceManager key="aquawoman_retreats" collectionName="aquawoman_retreats" />} />

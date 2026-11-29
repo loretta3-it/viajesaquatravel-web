@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Heart,
   Image as ImageIcon,
+  LayoutDashboard,
   LogOut,
   Map,
   Menu,
@@ -19,6 +20,12 @@ import { useAuth } from '../../../context/AuthContext';
 
 
 const NAV_GROUPS = [
+  {
+    title: 'Resumen',
+    items: [
+      { to: '/admin/dashboard', label: 'Inicio / Dashboard', icon: LayoutDashboard },
+    ],
+  },
   {
     title: 'Catálogo y Contenido',
     items: [
